@@ -4212,7 +4212,9 @@ model provider.
 TinyFish is off until you choose it, and setting `TINYFISH_API_KEY` alone does
 not select it. Codewhale sends the search text (`query`), `recency_minutes` when
 a recency is given, and `language` and `location` when a locale is given;
-without a locale, results use TinySearch's US English default.
+without a locale, results use TinySearch's US English default. The language and
+location are hints to the API, so results in another language can still come
+back.
 
 **DeepSeek** ([docs](https://api-docs.deepseek.com/guides/search)) uses
 `POST https://api.deepseek.com/v1/tools/search`. Set `provider = "deepseek"`

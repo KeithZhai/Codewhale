@@ -368,13 +368,12 @@ impl SearchBackend for ConfiguredSearchBackend<'_> {
         // DuckDuckGo kl, plus a matching Accept-Language); every other knob
         // is post-filtered by the shared harness or reported as not honored.
         let (recency, locale) = match self.provider() {
-            SearchProvider::Firecrawl | SearchProvider::Searxng | SearchProvider::SearchApi => {
-                (true, true)
-            }
+            SearchProvider::Firecrawl
+            | SearchProvider::Searxng
+            | SearchProvider::SearchApi
+            | SearchProvider::TinyFish => (true, true),
             SearchProvider::Tavily => (true, false),
-            SearchProvider::Serply | SearchProvider::SpecStream | SearchProvider::TinyFish => {
-                (false, true)
-            }
+            SearchProvider::Serply | SearchProvider::SpecStream => (false, true),
             SearchProvider::Bing | SearchProvider::DuckDuckGo => (false, true),
             _ => (false, false),
         };
@@ -778,6 +777,22 @@ mod tests {
                 backend.capabilities().max_results,
                 super::super::contract::CapabilityState::Supported
             );
+        }
+    }
+
+    #[test]
+    fn tinyfish_declares_the_recency_it_sends() {
+        for (provider, expected) in [
+            (SearchProvider::TinyFish, QueryCapabilityState::Supported),
+            (
+                SearchProvider::SpecStream,
+                QueryCapabilityState::Unsupported,
+            ),
+        ] {
+            let mut context = ToolContext::new(std::path::PathBuf::from("."));
+            context.search_provider = provider;
+            let backend = ConfiguredSearchBackend::from_provider(&context, provider);
+            assert_eq!(backend.capabilities().recency, expected, "{provider:?}");
         }
     }
 

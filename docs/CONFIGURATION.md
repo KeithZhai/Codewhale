@@ -4198,22 +4198,21 @@ back. Do not send searches that should not be stored there.
 **TinyFish** ([docs](https://docs.tinyfish.ai)) uses TinySearch, TinyFish's web
 search API for agents, and returns ranked results with title, URL, and snippet
 from `GET https://api.search.tinyfish.ai/`. Set `provider = "tinyfish"`
-(`tiny-fish` and `tinysearch` are also accepted) and supply `[search] api_key`
+(`tiny-fish`, `tiny_fish` and `tinysearch` are also accepted) and supply `[search] api_key`
 or the `TINYFISH_API_KEY` env var. Results are read from `results`; a result
 without a title or URL is skipped. The API has no count parameter, so Codewhale
-keeps the first `max_results`. Queries over 2,000 characters, the API's limit,
-are refused before any request. After an HTTP error the search falls back to
-DuckDuckGo, then Bing, and the search receipt records that TinyFish was
-unavailable. This is a search-tool backend only; it does not add a TinyFish
+keeps the first `max_results`. A query over 2,000 characters, the API's limit,
+ends the search with an error before any request, and no other provider is
+tried. After an HTTP error, a failed connection or an unreadable response, the
+search falls back to DuckDuckGo, then Bing, and the search receipt records that
+TinyFish was unavailable; a successful response over 1 MiB is an error without a
+fallback. This is a search-tool backend only; it does not add a TinyFish
 model provider.
 
 TinyFish is off until you choose it, and setting `TINYFISH_API_KEY` alone does
 not select it. Codewhale sends the search text (`query`), `recency_minutes` when
 a recency is given, and `language` and `location` when a locale is given;
-without a locale, results use TinySearch's US English default. Requests also
-carry `X-TF-Client-Name: codewhale`, a fixed name with no user data. TinyFish may
-log queries and use them to improve its service; see its
-[terms](https://www.tinyfish.ai/terms).
+without a locale, results use TinySearch's US English default.
 
 **DeepSeek** ([docs](https://api-docs.deepseek.com/guides/search)) uses
 `POST https://api.deepseek.com/v1/tools/search`. Set `provider = "deepseek"`

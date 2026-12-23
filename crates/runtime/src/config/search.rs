@@ -83,7 +83,12 @@ pub enum SearchProvider {
     /// (<https://docs.tinyfish.ai>). Requires api_key; returns ranked results
     /// with snippets. Falls back to the `TINYFISH_API_KEY` env var when
     /// `[search] api_key` is not set.
-    #[serde(rename = "tinyfish", alias = "tiny-fish", alias = "tinysearch")]
+    #[serde(
+        rename = "tinyfish",
+        alias = "tiny-fish",
+        alias = "tiny_fish",
+        alias = "tinysearch"
+    )]
     TinyFish,
 }
 
@@ -108,7 +113,7 @@ impl SearchProvider {
             "deepseek" | "deep-seek" | "deepseek-search" => Some(Self::DeepSeek),
             "searchapi" | "search-api" | "search_api" => Some(Self::SearchApi),
             "specstream" | "spec-stream" | "spec_stream" => Some(Self::SpecStream),
-            "tinyfish" | "tiny-fish" | "tinysearch" => Some(Self::TinyFish),
+            "tinyfish" | "tiny-fish" | "tiny_fish" | "tinysearch" => Some(Self::TinyFish),
             _ => None,
         }
     }
@@ -767,7 +772,13 @@ mod tests {
 
     #[test]
     fn tinyfish_search_provider_parses_aliases_and_round_trips() {
-        for value in ["tinyfish", "TinyFish", "tiny-fish", "tinysearch"] {
+        for value in [
+            "tinyfish",
+            "TinyFish",
+            "tiny-fish",
+            "tiny_fish",
+            "tinysearch",
+        ] {
             assert_eq!(
                 SearchProvider::parse(value),
                 Some(SearchProvider::TinyFish),

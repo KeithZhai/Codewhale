@@ -188,6 +188,14 @@ async fn real_host_keyless_requests_and_final_receipt_match_rust() {
             .payload,
         baidu_search_payload(&query.query, 5)
     );
+    assert_eq!(
+        host_request("tinyfish", &query.query, filters, 5, &context, 5_000)
+            .await
+            .unwrap()
+            .unwrap()
+            .pairs,
+        tinyfish::query_pairs(&query.query, filters)
+    );
     let mut expected = volcengine_search_payload(&query.query, 5);
     for key in ["model", "stream", "tools"] {
         expected.as_object_mut().unwrap().remove(key);

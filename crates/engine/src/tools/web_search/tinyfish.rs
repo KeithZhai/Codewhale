@@ -11,8 +11,6 @@ pub const NOT_CONFIGURED: &str = "TinyFish search is not configured: it requires
 /// TinySearch rejects longer queries with HTTP 400.
 pub const MAX_QUERY_CHARS: usize = 2000;
 const MAX_RESPONSE: usize = 1024 * 1024;
-/// Fixed integration name; carries no user or session data.
-const CLIENT_NAME: &str = "codewhale";
 
 pub fn search_key(context: &ToolContext) -> Option<String> {
     let key = |value: &str| Some(value.trim().to_string()).filter(|key| !key.is_empty());
@@ -63,7 +61,6 @@ pub(super) async fn search(
     let response = client
         .get(url)
         .header("X-API-Key", &key)
-        .header("X-TF-Client-Name", CLIENT_NAME)
         .header("Accept", "application/json")
         .send()
         .await
@@ -116,7 +113,19 @@ pub(super) fn sends(key: &str, value: &str) -> bool {
     }
 }
 
-fn query_pairs(query: &str, filters: QueryFilters<'_>) -> Vec<(String, String)> {
+/// Whether an extension-host request plan sends only what `query_pairs` would.
+pub(super) fn valid_plan(pairs: &[(String, String)], query: &str) -> bool {
+    pairs
+        .first()
+        .is_some_and(|(key, value)| key == "query" && value == query)
+        && pairs.iter().enumerate().all(|(index, (key, value))| {
+            !pairs[..index].iter().any(|(prior, _)| prior == key)
+                && (key != "query" || value == query)
+                && sends(key, value)
+        })
+}
+
+pub(super) fn query_pairs(query: &str, filters: QueryFilters<'_>) -> Vec<(String, String)> {
     let mut pairs = vec![("query".to_string(), query.to_string())];
     if let Some(minutes) = filters.window().and_then(window_minutes) {
         pairs.push(("recency_minutes".to_string(), minutes.to_string()));
@@ -254,6 +263,35 @@ mod tests {
     }
 
     #[test]
+    fn a_host_plan_may_only_send_what_query_pairs_sends() {
+        let query = SearchQuery::new(
+            "whale song".to_string(),
+            5,
+            Some(Recency::Days(10)),
+            Vec::new(),
+            Some("de_DE".to_string()),
+        );
+        let expected = query_pairs(&query.query, QueryFilters::of(&query));
+        assert!(valid_plan(&expected, "whale song"));
+        assert!(!valid_plan(&expected, "another query"));
+        assert!(!valid_plan(&[], "whale song"));
+        for extra in [
+            ("page", "1"),
+            ("api_key", KEY),
+            ("query", "whale song"),
+            ("recency_minutes", "60"),
+            ("include_domains", "example.com"),
+        ] {
+            let mut tampered = expected.clone();
+            tampered.push((extra.0.to_string(), extra.1.to_string()));
+            assert!(!valid_plan(&tampered, "whale song"), "{extra:?}");
+        }
+        let mut reordered = expected.clone();
+        reordered.rotate_left(1);
+        assert!(!valid_plan(&reordered, "whale song"));
+    }
+
+    #[test]
     fn reads_results_and_drops_rows_without_a_title_or_url() {
         let body = json!({
             "query": "ratatui",
@@ -316,6 +354,15 @@ mod tests {
         .await
         .expect_err("the API caps queries at 2000 characters");
         assert!(matches!(error.error, ToolError::InvalidInput { .. }));
+
+        context.third_party_search.set(ThirdPartySearch::Allowed);
+        let message = WebSearchTool
+            .execute(json!({"query": "a".repeat(MAX_QUERY_CHARS + 1)}), &context)
+            .await
+            .expect_err("the search ends without another provider")
+            .to_string();
+        assert!(message.contains("2000 characters"), "{message}");
+        assert!(!message.contains("duckduckgo"), "{message}");
         assert!(
             server
                 .received_requests()
@@ -355,7 +402,6 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/"))
             .and(header("x-api-key", KEY))
-            .and(header("x-tf-client-name", "codewhale"))
             .and(query_param("query", "whale song"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"results": [
                 {"position": 1, "site_name": "example.com", "title": "Whale song", "url": "https://example.com/whales", "snippet": "Low notes."}

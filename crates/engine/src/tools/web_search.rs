@@ -123,19 +123,7 @@ async fn host_request(
                     })
             }
             "tinyfish" => {
-                proposal.payload.is_null()
-                    && proposal.pairs.first() == Some(&("query".into(), query.into()))
-                    && proposal
-                        .pairs
-                        .iter()
-                        .enumerate()
-                        .all(|(index, (key, value))| {
-                            !proposal.pairs[..index]
-                                .iter()
-                                .any(|(prior, _)| prior == key)
-                                && (key != "query" || value == query)
-                                && tinyfish::sends(key, value)
-                        })
+                proposal.payload.is_null() && tinyfish::valid_plan(&proposal.pairs, query)
             }
             "volcengine" => {
                 proposal.pairs.is_empty()

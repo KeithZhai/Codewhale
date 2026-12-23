@@ -1,6 +1,6 @@
 //! Bounded provider-native/configured web search with explicit fallback receipts.
 //! Adapters include Firecrawl, Tavily, Bocha, Metaso, SearXNG, Baidu,
-//! Volcengine, Sofya, Serply, DeepSeek, SearchApi, and SpecStream; browsing remains a separate `web.run` workflow.
+//! Volcengine, Sofya, Serply, DeepSeek, SearchApi, SpecStream, and TinyFish; browsing remains a separate `web.run` workflow.
 //! `[search]` example:
 //!   provider = "firecrawl"  # keyless on Firecrawl Cloud; optional api_key
 //!   base_url = `"https://search.example/"`  # DDG-compatible URL or SearXNG instance
@@ -37,6 +37,7 @@ use super::web::scrape::{
 
 mod filters;
 pub(crate) mod specstream;
+pub(crate) mod tinyfish;
 
 use filters::{PreparedFilters, QueryFilters};
 
@@ -120,6 +121,21 @@ async fn host_request(
                         ) || (backend == "searchapi"
                             && ((key == "engine" && value == "google") || key == "time_period"))
                     })
+            }
+            "tinyfish" => {
+                proposal.payload.is_null()
+                    && proposal.pairs.first() == Some(&("query".into(), query.into()))
+                    && proposal
+                        .pairs
+                        .iter()
+                        .enumerate()
+                        .all(|(index, (key, value))| {
+                            !proposal.pairs[..index]
+                                .iter()
+                                .any(|(prior, _)| prior == key)
+                                && (key != "query" || value == query)
+                                && tinyfish::sends(key, value)
+                        })
             }
             "volcengine" => {
                 proposal.pairs.is_empty()
@@ -451,6 +467,7 @@ pub fn search_probe_target(
         SearchProvider::DeepSeek => (DEEPSEEK_ENDPOINT, false),
         SearchProvider::SearchApi => (SEARCHAPI_ENDPOINT, false),
         SearchProvider::SpecStream => (specstream::ENDPOINT, false),
+        SearchProvider::TinyFish => (tinyfish::ENDPOINT, false),
     };
 
     let mut url = reqwest::Url::parse(raw).map_err(|_| SearchProbeTargetError::Invalid)?;
@@ -524,7 +541,7 @@ impl ToolSpec for WebSearchTool {
     }
 
     fn description(&self) -> &'static str {
-        "Search the web and return ranked results with URLs, snippets, session-scoped ref_ids, and an execution receipt. `web.run` opens a result ref_id when the short summary is not enough. When the exact active route reports a documented first-party server-side search tool, it is tried first; otherwise keyless Firecrawl is the default. Configured API backends visibly degrade through DuckDuckGo then Bing when unavailable, and every hop is recorded. Configuration and network-policy errors fail closed. Explicit Bing, Baidu HTML, and private DuckDuckGo-compatible routes do not cross providers. Keyless Baidu HTML for Chinese queries is opt-in only via `[search] provider = \"baidu_html\"`. Set `[search] provider = \"firecrawl\" | \"bing\" | \"duckduckgo\" | \"tavily\" | \"bocha\" | \"metaso\" | \"searxng\" | \"baidu\" | \"baidu_html\" | \"volcengine\" | \"sofya\" | \"serply\" | \"deepseek\" | \"searchapi\" | \"specstream\"` in config.toml. Firecrawl Cloud works keyless with a bounded quota. `fetch_url` retrieves a known canonical URL directly."
+        "Search the web and return ranked results with URLs, snippets, session-scoped ref_ids, and an execution receipt. `web.run` opens a result ref_id when the short summary is not enough. When the exact active route reports a documented first-party server-side search tool, it is tried first; otherwise keyless Firecrawl is the default. Configured API backends visibly degrade through DuckDuckGo then Bing when unavailable, and every hop is recorded. Configuration and network-policy errors fail closed. Explicit Bing, Baidu HTML, and private DuckDuckGo-compatible routes do not cross providers. Keyless Baidu HTML for Chinese queries is opt-in only via `[search] provider = \"baidu_html\"`. Set `[search] provider = \"firecrawl\" | \"bing\" | \"duckduckgo\" | \"tavily\" | \"bocha\" | \"metaso\" | \"searxng\" | \"baidu\" | \"baidu_html\" | \"volcengine\" | \"sofya\" | \"serply\" | \"deepseek\" | \"searchapi\" | \"specstream\" | \"tinyfish\"` in config.toml. Firecrawl Cloud works keyless with a bounded quota. `fetch_url` retrieves a known canonical URL directly."
     }
 
     fn input_schema(&self) -> Value {
@@ -1949,6 +1966,9 @@ fn preflight_search_provider(context: &ToolContext) -> Result<(), ToolError> {
         SearchProvider::SpecStream if specstream::search_key(context).is_none() => {
             not_configured(specstream::NOT_CONFIGURED)
         }
+        SearchProvider::TinyFish if tinyfish::search_key(context).is_none() => {
+            not_configured(tinyfish::NOT_CONFIGURED)
+        }
         SearchProvider::DeepSeek if deepseek_search_key(context).is_none() => not_configured(
             "DeepSeek search is not configured: it requires an API key. Set `[search] api_key` in config.toml or the DEEPSEEK_API_KEY env var.",
         ),
@@ -2005,6 +2025,7 @@ const fn default_backend_host(backend: BackendId) -> Option<&'static str> {
         BackendId::DeepSeek => Some("api.deepseek.com"),
         BackendId::SearchApi => Some("www.searchapi.io"),
         BackendId::SpecStream => Some("api.specstream.ai"),
+        BackendId::TinyFish => Some("api.search.tinyfish.ai"),
     }
 }
 
@@ -2476,6 +2497,13 @@ pub async fn run_backend_search(
             Ok(simple(
                 BackendId::SpecStream,
                 specstream::search(&query.query, filters, max_results, timeout_ms, context).await?,
+            ))
+        }
+        SearchProvider::TinyFish => {
+            check_policy(context.network_policy.as_ref(), "api.search.tinyfish.ai")?;
+            Ok(simple(
+                BackendId::TinyFish,
+                tinyfish::search(&query.query, filters, max_results, timeout_ms, context).await?,
             ))
         }
         SearchProvider::DeepSeek => Ok(BackendSearch {
@@ -4100,6 +4128,7 @@ mod tests {
                 SearchProvider::SpecStream,
                 "https://api.specstream.ai/v1/web-search",
             ),
+            (SearchProvider::TinyFish, "https://api.search.tinyfish.ai/"),
         ];
 
         for (provider, expected) in cases {
